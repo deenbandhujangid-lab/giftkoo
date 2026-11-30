@@ -1,0 +1,12 @@
+{
+  "name": "giftkoo",
+  "private": true,
+  "description": "Giftkoo corporate gift voucher platform (Laravel + React + MySQL)",
+  "scripts": {
+    "setup": "cd laravel && composer install && cd ../frontend && npm install",
+    "build": "npm run build --prefix frontend",
+    "start": "npm run build --prefix frontend && cd laravel && php artisan serve",
+    "dev:backend": "cd laravel && php artisan serve",
+    "dev:frontend": "npm run dev --prefix frontend"
+  }
+}

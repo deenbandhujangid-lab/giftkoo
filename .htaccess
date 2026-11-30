@@ -1,0 +1,3 @@
+# Giftkoo runs on Node.js (http://localhost:4000), not on Apache.
+# This folder sits inside htdocs, so Apache must not show its files (backend/config.js has secret keys).
+Require all denied
