@@ -1,12 +1,13 @@
 // Three simple super admin lists: Redemptions, Employees, Email Log.
 
 import { useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { get, post, query } from '../../api'
 import { Badge, EmailFrame, LoadState, PageTitle, downloadCsv, money, showDate, useAction, useLoad } from '../../ui'
 
 /** Search box used on top of each list. Calls onSearch when the form is submitted. */
-function SearchBar({ placeholder, onSearch, children }: { placeholder: string; onSearch: (text: string) => void; children?: ReactNode }) {
-  const [text, setText] = useState('')
+function SearchBar({ placeholder, onSearch, children, initial = '' }: { placeholder: string; onSearch: (text: string) => void; children?: ReactNode; initial?: string }) {
+  const [text, setText] = useState(initial)
   return (
     <form className="filter" onSubmit={(e) => { e.preventDefault(); onSearch(text) }}>
       <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} />
@@ -20,7 +21,8 @@ function SearchBar({ placeholder, onSearch, children }: { placeholder: string; o
 
 /** Every brand voucher given to an employee. */
 export function Redemptions() {
-  const [q, setQ] = useState('')
+  const [params] = useSearchParams()
+  const [q, setQ] = useState(params.get('q') ?? '') // "History" in the voucher list opens /admin/redemptions?q=CODE
   const { data, error, reload } = useLoad('/admin/redemptions' + query({ q }))
   const [resend, busy] = useAction((id: number) => post(`/admin/redemptions/${id}/resend`), reload)
 
@@ -28,17 +30,17 @@ export function Redemptions() {
     const all = await get('/admin/redemptions' + query({ q, all: 1 }))
     downloadCsv(
       'giftkoo-redemptions.csv',
-      ['Date', 'Employee', 'Email', 'Company', 'Giftkoo voucher', 'Brand', 'Value', 'Email status'],
-      all.redemptions.map((r: any) => [r.created_at, r.user_name, r.user_email, r.company_name ?? 'Giftkoo', r.voucher_code, r.brand_name, r.amount, r.email_status]),
+      ['Date', 'Redeemed by', 'Email', 'Mobile', 'Giftkoo voucher', 'Voucher sent to', 'Company', 'Voucher value', 'Voucher balance now', 'Brand', 'Brand value', 'Email status'],
+      all.redemptions.map((r: any) => [r.created_at, r.user_name, r.user_email, r.user_mobile, r.voucher_code, r.sent_to, r.company_name ?? 'Giftkoo', r.voucher_amount, r.voucher_balance, r.brand_name, r.amount, r.email_status]),
     )
   }
 
   return (
     <>
-      <PageTitle title="Redemptions" subtitle="Brand vouchers employees received in exchange for their Giftkoo vouchers." />
+      <PageTitle title="Redemptions" subtitle="History: which Giftkoo voucher was redeemed by which user, and for which brand." />
       <div className="card">
         <div className="card-head">
-          <SearchBar placeholder="Search email, brand, code, company" onSearch={setQ} />
+          <SearchBar placeholder="Search user, Giftkoo code, brand, company" initial={q} onSearch={setQ} />
           <button className="btn" onClick={exportCsv}>Export CSV</button>
         </div>
         <LoadState data={data} error={error} />
@@ -46,14 +48,14 @@ export function Redemptions() {
         {data?.redemptions.length > 0 && (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Date</th><th>Employee</th><th>Company</th><th>Giftkoo voucher</th><th>Brand</th><th className="right">Value</th><th>Email</th><th></th></tr></thead>
+              <thead><tr><th>Date</th><th>Redeemed by</th><th>Giftkoo voucher</th><th>Company</th><th>Brand</th><th className="right">Value</th><th>Email</th><th></th></tr></thead>
               <tbody>
                 {data.redemptions.map((r: any) => (
                   <tr key={r.id}>
                     <td className="nowrap">{showDate(r.created_at)}</td>
-                    <td>{r.user_name}<small>{r.user_email}</small></td>
+                    <td>{r.user_name}<small>{r.user_email} · {r.user_mobile}</small></td>
+                    <td className="mono nowrap">{r.voucher_code}<small>sent to {r.sent_to}</small></td>
                     <td>{r.company_name ?? 'Giftkoo direct'}</td>
-                    <td className="mono nowrap">{r.voucher_code}</td>
                     <td><b>{r.brand_name}</b></td>
                     <td className="right">{money(r.amount)}</td>
                     <td><Badge status={r.email_status} /></td>
@@ -95,14 +97,13 @@ export function Employees() {
         {data?.employees.length > 0 && (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Employee</th><th>Mobile</th><th className="right">Vouchers</th><th className="right">Balance left</th><th className="right">Redeemed</th><th>Joined</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th>Employee</th><th>Mobile</th><th className="right">Brand vouchers</th><th className="right">Redeemed</th><th>Joined</th><th>Status</th><th></th></tr></thead>
               <tbody>
                 {data.employees.map((u: any) => (
                   <tr key={u.id}>
                     <td><b>{u.name}</b><small>{u.email}</small></td>
                     <td>{u.mobile}</td>
                     <td className="right">{u.vouchers}</td>
-                    <td className="right">{money(u.balance)}</td>
                     <td className="right">{money(u.redeemed)}</td>
                     <td className="nowrap">{showDate(u.created_at, false)}</td>
                     <td><Badge status={u.status} /></td>

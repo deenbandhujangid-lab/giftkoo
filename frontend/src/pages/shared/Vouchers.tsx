@@ -80,8 +80,10 @@ export default function Vouchers({ base }: { base: '/admin' | '/company' }) {
                     <td><Badge status={v.email_status} /></td>
                     <td className="nowrap">{showDate(v.created_at)}<small>valid till {showDate(v.expires_at, false)}</small></td>
                     <td className="right nowrap">
-                      {v.status === 'active' && (
-                        <span className="actions end">
+                      <span className="actions end">
+                        {isAdmin && v.balance < v.amount && <Link className="btn btn-small" to={'/admin/redemptions?q=' + v.code} title="Who redeemed this voucher">History</Link>}
+                        {v.status === 'active' && (
+                          <>
                           <button className="btn btn-small" disabled={busy} title="Send the same voucher email again" onClick={() => act(v.id, 'resend')}>Resend email</button>
                           {isAdmin && v.locked ? <button className="btn btn-small" disabled={busy} onClick={() => act(v.id, 'unlock')}>Unlock</button> : null}
                           {isAdmin && (
@@ -89,8 +91,9 @@ export default function Vouchers({ base }: { base: '/admin' | '/company' }) {
                               Cancel
                             </button>
                           )}
-                        </span>
-                      )}
+                          </>
+                        )}
+                      </span>
                     </td>
                   </tr>
                 ))}

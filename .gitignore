@@ -1,0 +1,2 @@
+# Deployment package (contains .env with the app key and all packages) — never commit this.
+/deploy

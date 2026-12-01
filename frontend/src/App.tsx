@@ -11,7 +11,7 @@ import { NoticeProvider } from './ui'
 
 import Home from './pages/site/Home'
 import Login, { Register } from './pages/site/Login'
-import { RedeemCode, RedeemVoucher } from './pages/site/Redeem'
+import Redeem from './pages/site/Redeem'
 import Account from './pages/site/Account'
 
 import SendVoucher from './pages/shared/SendVoucher'
@@ -36,8 +36,7 @@ export default function App() {
               <Route path="/" element={<Home />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
-              <Route path="/redeem" element={<RequireRole role="employee"><RedeemCode /></RequireRole>} />
-              <Route path="/redeem/:id" element={<RequireRole role="employee"><RedeemVoucher /></RequireRole>} />
+              <Route path="/redeem" element={<RequireRole role="employee"><Redeem /></RequireRole>} />
               <Route path="/account" element={<RequireRole role="employee"><Account /></RequireRole>} />
             </Route>
 

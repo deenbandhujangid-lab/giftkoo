@@ -14,11 +14,22 @@ giftkoo/
 ```
 Super admin  -> creates company -> recharges company wallet
 Company      -> sends Giftkoo vouchers to employees (manual or bulk CSV) -> wallet is debited
-Employee     -> gets email with Giftkoo code + PIN -> signs up / logs in -> enters code + PIN
-             -> chooses brand + value -> brand voucher code is shown + emailed + saved in My Account
+Employee     -> gets email with Giftkoo code + PIN -> signs up with ANY email (or logs in)
+             -> lands on the brand list -> chooses brand + value + quantity (up to 10)
+             -> enters the Giftkoo code + PIN -> balance is checked -> confirms
+             -> success message; the brand voucher codes go to the registered email only
+Super admin  -> Redemptions = history of which Giftkoo voucher was redeemed by which user
 ```
 
-A Giftkoo voucher can be used in parts: ₹1,000 can become Amazon ₹500 + Flipkart ₹500.
+Brands belong to a country. The website loads them from `/api/brands?q=&country=&page=`,
+12 at a time while scrolling, with search by brand name and by country.
+Brand codes are never shown on the website (My Account has the history and "Email me again").
+
+The Giftkoo voucher is never saved in the account: code + PIN are entered at every redemption,
+and whoever has them can use the voucher (like a gift card).
+It can be used in parts, as long as it has balance and has not expired:
+₹1,000 can become Amazon ₹500 + Flipkart ₹500, or 2 × Amazon ₹500 in one go.
+One redemption is paid from one Giftkoo voucher (two vouchers cannot be combined for one purchase).
 Brand vouchers come from stock that the super admin uploads (Brands & Stock).
 
 ## Run on your computer
@@ -114,7 +125,8 @@ frontend/src/
   ui.tsx         shared helpers (money format, data loading, messages, CSV)
   layouts.tsx    sidebar layout (panels) and top-menu layout (website)
   style.css      the one stylesheet
-  pages/site/    Home, Login + Register, Redeem, Account
+  countries.ts   list of countries a brand can belong to
+  pages/site/    Home, BrandList (search + load on scroll), Login + Register, Redeem, Account
   pages/admin/   Dashboard, Companies, Recharge, Brands, Lists (Redemptions, Employees, Email Log)
   pages/company/ Dashboard, Wallet, Profile
   pages/shared/  SendVoucher, Vouchers, Templates (admin AND company)
@@ -137,7 +149,7 @@ frontend/src/
 - Forgot-password by email (super admin can reset an employee/company password).
 - Email / mobile OTP verification at sign up.
 - Automatic brand vouchers from a supplier API (Xoxoday / GyfTR) — stock is uploaded manually.
-- Multiple countries / currencies — everything is in ₹.
+- Multiple currencies — brands have a country, but every value is still in ₹.
 - Bulk upload accepts `.csv` only (not `.xlsx`).
 - Bulk emails are sent one by one during the request; for very large batches on shared hosting,
   send in smaller files (a few hundred rows).

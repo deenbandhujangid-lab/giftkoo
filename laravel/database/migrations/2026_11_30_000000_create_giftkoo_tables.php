@@ -76,7 +76,7 @@ return new class extends Migration
             $table->unsignedBigInteger('template_id')->nullable();
             $table->enum('status', ['active', 'redeemed', 'cancelled'])->default('active');
             $table->unsignedTinyInteger('failed_attempts')->default(0);
-            $table->unsignedBigInteger('claimed_by')->nullable()->index();          // employee who unlocked it with code + PIN
+            $table->unsignedBigInteger('claimed_by')->nullable()->index();          // not used any more (vouchers are not saved in an account)
             $table->string('email_status', 20)->default('pending');
             $table->date('expires_at');
             $table->unsignedBigInteger('created_by')->nullable();

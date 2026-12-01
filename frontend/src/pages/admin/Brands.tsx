@@ -5,9 +5,10 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { del, post, put } from '../../api'
+import { COUNTRIES } from '../../countries'
 import { Badge, LoadState, PageTitle, money, showDate, useAction, useLoad } from '../../ui'
 
-const EMPTY = { id: 0, name: '', category: '', color: '#7256df', terms: '', status: 'active' }
+const EMPTY = { id: 0, name: '', category: '', country: 'India', color: '#7256df', terms: '', status: 'active' }
 
 export default function Brands() {
   const { data, error, reload } = useLoad('/admin/brands')
@@ -37,11 +38,12 @@ export default function Brands() {
             ) : (
               <div className="table-wrap">
                 <table className="table">
-                  <thead><tr><th>Brand</th><th className="right">In stock</th><th className="right">Stock value</th><th className="right">Given out</th><th>Status</th><th></th></tr></thead>
+                  <thead><tr><th>Brand</th><th>Country</th><th className="right">In stock</th><th className="right">Stock value</th><th className="right">Given out</th><th>Status</th><th></th></tr></thead>
                   <tbody>
                     {data.brands.map((b: any) => (
                       <tr key={b.id}>
                         <td><b>{b.name}</b><small>{b.category}</small></td>
+                        <td>{b.country}</td>
                         <td className="right">{b.available > 0 ? b.available : <span className="badge badge-red">Out of stock</span>}</td>
                         <td className="right">{money(b.available_value)}</td>
                         <td className="right">{b.issued}</td>
@@ -49,7 +51,7 @@ export default function Brands() {
                         <td className="right nowrap">
                           <span className="actions end">
                             <Link className="btn btn-small btn-primary" to={'/admin/brands/' + b.id}>Manage stock</Link>
-                            <button className="btn btn-small" onClick={() => setForm({ id: b.id, name: b.name, category: b.category, color: b.color, terms: b.terms ?? '', status: b.status })}>Edit</button>
+                            <button className="btn btn-small" onClick={() => setForm({ id: b.id, name: b.name, category: b.category, country: b.country, color: b.color, terms: b.terms ?? '', status: b.status })}>Edit</button>
                           </span>
                         </td>
                       </tr>
@@ -74,6 +76,11 @@ export default function Brands() {
                   <input type="color" value={form.color} onChange={(e) => set('color', e.target.value)} />
                 </label>
               </div>
+              <label>Country <small>(people search brands by country on the website)</small>
+                <select value={form.country} onChange={(e) => set('country', e.target.value)}>
+                  {COUNTRIES.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+              </label>
               <label>How to use / terms <small>(shown to the employee and in the email)</small>
                 <textarea value={form.terms} onChange={(e) => set('terms', e.target.value)} maxLength={2000} />
               </label>

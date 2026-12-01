@@ -82,14 +82,16 @@ export function LoadState({ data, error }: { data: unknown; error: string }) {
 // ---------------------------------------------------------------- success / error messages
 
 type Notice = { type: 'success' | 'error'; text: string } | null
-const NoticeContext = createContext<(type: 'success' | 'error', text: string) => void>(() => {})
+// 'clear' removes the message that is on screen.
+type NoticeType = 'success' | 'error' | 'clear'
+const NoticeContext = createContext<(type: NoticeType, text: string) => void>(() => {})
 
 /** const notify = useNotify();  notify('success', 'Saved.') */
 export const useNotify = () => useContext(NoticeContext)
 
 export function NoticeProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<Notice>(null)
-  const notify = useCallback((type: 'success' | 'error', text: string) => setNotice({ type, text }), [])
+  const notify = useCallback((type: NoticeType, text: string) => setNotice(type === 'clear' ? null : { type, text }), [])
   const { pathname } = useLocation()
 
   // An error belongs to the page it happened on: remove it when the user moves to another page.
@@ -127,6 +129,7 @@ export function useAction(action: (...args: any[]) => Promise<any>, onDone?: (re
   const runAction = async (...args: any[]) => {
     if (busy) return
     setBusy(true)
+    notify('clear', '') // an old error should not stay on screen while trying again
     try {
       const result = await action(...args)
       if (result?.message) notify('success', result.message)

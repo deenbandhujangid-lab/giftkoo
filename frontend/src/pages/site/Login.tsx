@@ -57,7 +57,7 @@ export function Register() {
     setUser(data.user)
   })
 
-  // A new employee goes straight to the redeem page to enter the voucher code.
+  // A new employee goes straight to the brand list (redeem page).
   if (user) return <Navigate to={justRegistered ? '/redeem' : homeFor(user.role)} replace />
 
   const submit = (event: FormEvent) => {

@@ -22,14 +22,24 @@ class DemoSeeder extends Seeder
         }
 
         $brands = [
-            ['Amazon', 'Shopping', '#f59e0b', [500, 1000, 2000]],
-            ['Flipkart', 'Shopping', '#2874f0', [500, 1000]],
-            ['Myntra', 'Fashion', '#e91e63', [500, 1000]],
-            ['Swiggy', 'Food & dining', '#fc8019', [250, 500]],
+            ['Amazon', 'Shopping', 'India', '#f59e0b', [500, 1000, 2000]],
+            ['Flipkart', 'Shopping', 'India', '#2874f0', [500, 1000]],
+            ['Myntra', 'Fashion', 'India', '#e91e63', [500, 1000]],
+            ['Swiggy', 'Food & dining', 'India', '#fc8019', [250, 500]],
+            ['Noon', 'Shopping', 'United Arab Emirates', '#e6b800', [500, 1000]],
+            ['Carrefour', 'Groceries', 'United Arab Emirates', '#0e4da4', [500, 1000]],
+            ['Walmart', 'Shopping', 'United States', '#0071ce', [1000, 2000]],
+            ['Starbucks', 'Food & dining', 'United States', '#00704a', [500, 1000]],
+            ['Tesco', 'Groceries', 'United Kingdom', '#00539f', [500, 1000]],
+            ['Marks & Spencer', 'Fashion', 'United Kingdom', '#1f3d2b', [1000, 2000]],
+            ['Grab', 'Travel', 'Singapore', '#00b14f', [500, 1000]],
+            ['FairPrice', 'Groceries', 'Singapore', '#d81f26', [500, 1000]],
+            ['Woolworths', 'Groceries', 'Australia', '#178841', [1000, 2000]],
+            ['JB Hi-Fi', 'Electronics', 'Australia', '#c9a400', [1000, 2000]],
         ];
-        foreach ($brands as [$name, $category, $color, $amounts]) {
+        foreach ($brands as [$name, $category, $country, $color, $amounts]) {
             $brand = Brand::create([
-                'name' => $name, 'category' => $category, 'color' => $color,
+                'name' => $name, 'category' => $category, 'country' => $country, 'color' => $color,
                 'terms' => "Use this code at checkout on the $name app or website.\nSAMPLE DATA — not a real voucher.",
             ]);
             $lines = [];

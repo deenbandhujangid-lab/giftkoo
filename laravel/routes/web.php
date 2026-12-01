@@ -8,6 +8,8 @@ use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\SharedController;
 use App\Http\Middleware\ApiRules;
 use App\Services\VoucherService;
+use App\Support\Fmt;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 // All addresses of the site.
@@ -31,13 +33,14 @@ Route::prefix('api')->middleware(ApiRules::class)->group(function () {
     Route::put('auth/password', [AuthController::class, 'password']);
     Route::put('auth/profile', [AuthController::class, 'profile'])->middleware('role:employee');
 
-    Route::get('brands', fn () => ['brands' => VoucherService::brandsWithStock()]);
+    // Brand list for the website: /api/brands?q=amazon&country=India&page=2
+    Route::get('brands', fn (Request $request) => VoucherService::brandsWithStock(
+        Fmt::str($request->query('q'), 60), Fmt::str($request->query('country'), 60), Fmt::int($request->query('page') ?? 1)
+    ));
 
     // ---- employee
     Route::prefix('employee')->middleware('role:employee')->group(function () {
-        Route::post('unlock', [EmployeeController::class, 'unlock']);
-        Route::get('vouchers', [EmployeeController::class, 'vouchers']);
-        Route::get('vouchers/{id}', [EmployeeController::class, 'voucher']);
+        Route::post('check-voucher', [EmployeeController::class, 'checkVoucher']);
         Route::post('redeem', [EmployeeController::class, 'redeem']);
         Route::get('redemptions', [EmployeeController::class, 'redemptions']);
         Route::post('redemptions/{id}/resend', [EmployeeController::class, 'resendRedemption']);

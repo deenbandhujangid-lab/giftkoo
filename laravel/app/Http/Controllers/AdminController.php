@@ -218,6 +218,7 @@ class AdminController extends Controller
         $form = [
             'name' => Fmt::str($request->input('name'), 120),
             'category' => Fmt::str($request->input('category'), 120),
+            'country' => Fmt::str($request->input('country'), 60) ?: 'India',
             'color' => preg_match('/^#[0-9a-fA-F]{6}$/', $color) ? $color : '#7256df',
             'terms' => Fmt::str($request->input('terms'), 2000),
             'status' => $request->input('status') === 'inactive' ? 'inactive' : 'active',
@@ -290,12 +291,18 @@ class AdminController extends Controller
 
     // ---------------------------------------------------------------- redemptions
 
+    /**
+     * Redemption history: which Giftkoo voucher was used by which user, for which brand.
+     * A voucher is not tied to an account, so "sent to" (recipient) and "redeemed by" (user) can differ.
+     */
     public function redemptions(Request $request)
     {
         $search = '%' . Fmt::str($request->query('q'), 100) . '%';
         return ['redemptions' => DB::select(
-            'SELECT r.id, r.amount, r.created_at, r.email_status, b.name AS brand_name, u.name AS user_name, u.email AS user_email,
-                    v.code AS voucher_code, c.name AS company_name
+            'SELECT r.id, r.amount, r.created_at, r.email_status, b.name AS brand_name,
+                    u.name AS user_name, u.email AS user_email, u.mobile AS user_mobile,
+                    v.code AS voucher_code, v.recipient_email AS sent_to, v.amount AS voucher_amount, v.balance AS voucher_balance,
+                    c.name AS company_name
                FROM redemptions r
                JOIN brands b ON b.id = r.brand_id
                JOIN users u ON u.id = r.user_id
@@ -309,7 +316,7 @@ class AdminController extends Controller
 
     public function resendRedemption(int $id)
     {
-        $status = VoucherService::sendRedemptionEmail($id);
+        $status = VoucherService::sendRedemptionEmail([$id]);
         return ['message' => 'Brand voucher email: ' . str_replace('_', ' ', $status) . '.'];
     }
 
@@ -320,8 +327,7 @@ class AdminController extends Controller
         $search = '%' . Fmt::str($request->query('q'), 100) . '%';
         return ['employees' => DB::select(
             "SELECT u.id, u.name, u.email, u.mobile, u.status, u.created_at,
-                    (SELECT COUNT(*) FROM vouchers v WHERE v.claimed_by = u.id) AS vouchers,
-                    (SELECT COALESCE(SUM(v.balance), 0) FROM vouchers v WHERE v.claimed_by = u.id AND v.status = 'active') AS balance,
+                    (SELECT COUNT(*) FROM redemptions r WHERE r.user_id = u.id) AS vouchers,
                     (SELECT COALESCE(SUM(r.amount), 0) FROM redemptions r WHERE r.user_id = u.id) AS redeemed
                FROM users u WHERE u.role = 'employee' AND (u.name LIKE ? OR u.email LIKE ? OR u.mobile LIKE ?)
               ORDER BY u.id DESC LIMIT 300",

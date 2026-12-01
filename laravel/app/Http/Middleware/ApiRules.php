@@ -20,7 +20,7 @@ class ApiRules
 {
     /** Names of money fields in API answers. */
     const MONEY = [
-        'amount', 'balance', 'wallet_balance', 'balance_after', 'total', 'used', 'available_value', 'redeemed',
+        'amount', 'balance', 'wallet_balance', 'balance_after', 'total', 'used', 'available_value', 'redeemed', 'voucher_amount', 'voucher_balance',
         'walletBalance', 'recharged', 'vouchersValue', 'notRedeemed', 'brandStock',
     ];
 

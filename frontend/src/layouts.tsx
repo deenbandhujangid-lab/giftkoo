@@ -107,7 +107,10 @@ export function SiteLayout() {
         <Outlet />
       </main>
       <footer className="site-footer">
-        <div className="container">© {new Date().getFullYear()} Giftkoo · Corporate gift vouchers</div>
+        <div className="container">
+          <span>© {new Date().getFullYear()} Giftkoo · Corporate gift vouchers, worldwide</span>
+          <nav><a href="/#brands">Brands</a><Link to="/redeem">Redeem</Link><Link to="/login">Login</Link></nav>
+        </div>
       </footer>
     </div>
   )

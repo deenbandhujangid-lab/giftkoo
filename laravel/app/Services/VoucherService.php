@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * All money / voucher rules live in this one file:
- *   recharge wallet -> issue Giftkoo vouchers -> unlock with code + PIN -> redeem for a brand voucher.
+ *   recharge wallet -> issue Giftkoo vouchers -> redeem for brand vouchers with code + PIN.
  * Controllers only collect input and call these functions.
  */
 class VoucherService
@@ -225,7 +225,7 @@ class VoucherService
         $html = Mailer::layout(
             '<p>' . Mailer::fillTemplate($template['body'], $values) . '</p>'
             . Mailer::box($box)
-            . '<p>Login or sign up on Giftkoo, enter this code and PIN, and choose the brand voucher you like.</p>'
+            . '<p>Login or sign up on Giftkoo, choose the brand voucher you like, and pay with this code and PIN.</p>'
             . Mailer::button('Redeem on Giftkoo', '/redeem')
         );
         return ['subject' => Mailer::fillSubject($template['subject'], $values), 'html' => $html];
@@ -262,13 +262,15 @@ class VoucherService
         });
     }
 
-    // ---------------------------------------------------------------- employee: unlock + redeem
+    // ---------------------------------------------------------------- employee: check code + PIN, redeem
 
     /**
-     * Employee enters Giftkoo code + PIN. On success the voucher is linked to that employee
-     * (claimed_by) so it appears in "My vouchers" and nobody else can use it. Returns the voucher id.
+     * Employee enters Giftkoo code + PIN while redeeming. Nothing is saved in the account:
+     * whoever has the code + PIN can use the voucher, like a gift card.
+     * Returns the voucher when code + PIN are correct and it can still be used.
+     * 5 wrong PINs lock the voucher (super admin can unlock it).
      */
-    public static function unlockVoucher(string $code, string $pin, int $userId): int
+    public static function checkVoucher(string $code, string $pin): object
     {
         $wrong = 'Voucher code or PIN is not correct.';
         $v = DB::selectOne('SELECT * FROM vouchers WHERE code = ?', [strtoupper(preg_replace('/\s+/', '', $code))]);
@@ -282,83 +284,125 @@ class VoucherService
             DB::update('UPDATE vouchers SET failed_attempts = failed_attempts + 1 WHERE id = ?', [$v->id]);
             throw new AppError($wrong);
         }
-        if ($v->status === 'cancelled') {
-            throw new AppError('This voucher has been cancelled.');
-        }
-        if ($v->claimed_by && (int) $v->claimed_by !== $userId) {
-            throw new AppError('This voucher is already linked to another Giftkoo account.');
-        }
-        DB::update('UPDATE vouchers SET failed_attempts = 0, claimed_by = ? WHERE id = ?', [$userId, $v->id]);
-        return $v->id;
+        DB::update('UPDATE vouchers SET failed_attempts = 0 WHERE id = ?', [$v->id]);
+        self::mustBeUsable($v);
+        return $v;
     }
 
-    /** Active brands, each with the voucher values that are in stock right now. */
-    public static function brandsWithStock(): array
+    /** Stop if the Giftkoo voucher is used up or expired. */
+    private static function mustBeUsable(object $v): void
     {
+        if ($v->status !== 'active') {
+            throw new AppError($v->status === 'redeemed' ? 'This Giftkoo voucher is fully used — no balance left.' : "This Giftkoo voucher is {$v->status}.");
+        }
+        if ($v->expires_at < date('Y-m-d')) {
+            throw new AppError('This Giftkoo voucher expired on ' . Fmt::date($v->expires_at) . '.');
+        }
+    }
+
+    /** An employee can take at most this many brand vouchers in one go. */
+    const MAX_QTY = 10;
+
+    /** The website loads this many brands at a time (more are loaded while scrolling). */
+    const BRANDS_PER_PAGE = 12;
+
+    /**
+     * One page of active brands for the website, with search by brand name and by country.
+     * Each brand has the voucher values in stock right now:
+     *   options = [['amount' => 500, 'max_qty' => 5], ...]   (max_qty = how many can be taken at once)
+     * Returns ['brands' => [...], 'has_more' => true/false, 'countries' => ['India', 'UAE', ...]].
+     */
+    public static function brandsWithStock(string $search = '', string $country = '', int $page = 1): array
+    {
+        $where = "status = 'active' AND name LIKE ?";
+        $params = ['%' . addcslashes($search, '%_\\') . '%'];
+        if ($country !== '') {
+            $where .= ' AND country = ?';
+            $params[] = $country;
+        }
+        // One extra row is read only to know whether another page exists.
+        $limit = self::BRANDS_PER_PAGE + 1;
+        $offset = (max($page, 1) - 1) * self::BRANDS_PER_PAGE;
+        $brands = DB::select("SELECT id, name, category, country, color, terms FROM brands WHERE $where ORDER BY name, id LIMIT $limit OFFSET $offset", $params);
+        $hasMore = count($brands) > self::BRANDS_PER_PAGE;
+        $brands = array_slice($brands, 0, self::BRANDS_PER_PAGE);
+
+        $ids = implode(',', array_map(fn ($b) => (int) $b->id, $brands)) ?: '0';
         $stock = DB::select(
-            "SELECT brand_id, amount FROM brand_codes
-              WHERE status = 'available' AND (expires_at IS NULL OR expires_at >= CURDATE())
+            "SELECT brand_id, amount, COUNT(*) AS qty FROM brand_codes
+              WHERE brand_id IN ($ids) AND status = 'available' AND (expires_at IS NULL OR expires_at >= CURDATE())
               GROUP BY brand_id, amount ORDER BY amount"
         );
-        $brands = DB::select("SELECT id, name, category, color, terms FROM brands WHERE status = 'active' ORDER BY name");
         foreach ($brands as $brand) {
-            $brand->amounts = [];
+            $brand->options = [];
             foreach ($stock as $s) {
                 if ($s->brand_id === $brand->id) {
-                    $brand->amounts[] = (float) $s->amount;
+                    $brand->options[] = ['amount' => (float) $s->amount, 'max_qty' => min((int) $s->qty, self::MAX_QTY)];
                 }
             }
         }
-        return $brands;
+        return [
+            'brands' => $brands,
+            'has_more' => $hasMore,
+            'countries' => DB::table('brands')->where('status', 'active')->distinct()->orderBy('country')->pluck('country'),
+        ];
     }
 
     /**
-     * Convert part (or all) of a Giftkoo voucher into one brand voucher from stock.
-     * One transaction: take a brand code, reduce the voucher balance, save the redemption.
-     * The brand code + PIN are then emailed to the employee. Returns the redemption id.
+     * Pay for brand vouchers with a Giftkoo voucher: $qty vouchers of one brand and one value.
+     * One transaction: take $qty brand codes from stock, reduce the Giftkoo voucher balance by
+     * value x quantity, save one redemption per code. Either everything happens or nothing.
+     * All codes are then emailed to the employee in one email.
+     * Returns a short summary: count, total, balance_left (in the Giftkoo voucher), email_status.
      */
-    public static function redeemVoucher(int $voucherId, int $userId, int $brandId, float $amount): int
+    public static function redeemVoucher(string $code, string $pin, int $userId, int $brandId, float $amount, int $qty = 1): array
     {
-        $redemptionId = DB::transaction(function () use ($voucherId, $userId, $brandId, $amount) {
+        if ($qty < 1 || $qty > self::MAX_QTY) {
+            throw new AppError('Quantity must be between 1 and ' . self::MAX_QTY . '.');
+        }
+        $total = round($amount * $qty, 2);
+        // Code + PIN are checked before the transaction, so a wrong PIN attempt stays counted.
+        $voucherId = self::checkVoucher($code, $pin)->id;
+
+        [$ids, $balanceLeft] = DB::transaction(function () use ($voucherId, $userId, $brandId, $amount, $qty, $total) {
+            // FOR UPDATE: the balance is read again and locked, so it cannot be spent twice at the same moment.
             $v = DB::selectOne('SELECT * FROM vouchers WHERE id = ? FOR UPDATE', [$voucherId]);
-            if (! $v || (int) $v->claimed_by !== $userId) {
-                throw new AppError('Voucher not found in your account.');
-            }
-            if ($v->status !== 'active') {
-                throw new AppError("This voucher is already {$v->status}.");
-            }
-            if ($v->expires_at < date('Y-m-d')) {
-                throw new AppError('This voucher expired on ' . Fmt::date($v->expires_at) . '.');
-            }
-            if ($amount <= 0 || $amount > $v->balance) {
-                throw new AppError('Selected value is more than your voucher balance of ' . Fmt::money($v->balance) . '.');
+            self::mustBeUsable($v);
+            if ($amount <= 0 || $total > $v->balance) {
+                throw new AppError('Total ' . Fmt::money($total) . ' is more than the Giftkoo voucher balance of ' . Fmt::money($v->balance) . '.');
             }
             if (! DB::table('brands')->where('id', $brandId)->where('status', 'active')->exists()) {
                 throw new AppError('This brand is not available right now.');
             }
 
-            // Lock one free brand code so two people can never receive the same code.
-            $code = DB::selectOne(
+            // Lock the brand codes we are about to give, so two people can never receive the same code.
+            $codes = DB::select(
                 "SELECT id FROM brand_codes
                   WHERE brand_id = ? AND amount = ? AND status = 'available' AND (expires_at IS NULL OR expires_at >= CURDATE())
-                  ORDER BY id LIMIT 1 FOR UPDATE",
+                  ORDER BY id LIMIT $qty FOR UPDATE",
                 [$brandId, $amount]
             );
-            if (! $code) {
-                throw new AppError('Sorry, this brand voucher just went out of stock. Your balance is safe — please choose another one.');
+            if (count($codes) < $qty) {
+                throw new AppError(count($codes) === 0
+                    ? 'Sorry, this brand voucher just went out of stock. Your balance is safe — please choose another one.'
+                    : 'Sorry, only ' . count($codes) . ' of these are left in stock. Your balance is safe — please reduce the quantity.');
             }
 
-            DB::update("UPDATE brand_codes SET status = 'issued' WHERE id = ?", [$code->id]);
-            $redemptionId = DB::table('redemptions')->insertGetId([
-                'voucher_id' => $voucherId, 'user_id' => $userId, 'brand_id' => $brandId, 'brand_code_id' => $code->id, 'amount' => $amount,
-            ]);
-            $newBalance = round($v->balance - $amount, 2);
+            $ids = [];
+            foreach ($codes as $code) {
+                DB::update("UPDATE brand_codes SET status = 'issued' WHERE id = ?", [$code->id]);
+                $ids[] = DB::table('redemptions')->insertGetId([
+                    'voucher_id' => $voucherId, 'user_id' => $userId, 'brand_id' => $brandId, 'brand_code_id' => $code->id, 'amount' => $amount,
+                ]);
+            }
+            $newBalance = round($v->balance - $total, 2);
             DB::update('UPDATE vouchers SET balance = ?, status = ? WHERE id = ?', [$newBalance, $newBalance <= 0 ? 'redeemed' : 'active', $voucherId]);
-            return $redemptionId;
+            return [$ids, $newBalance];
         });
 
-        self::sendRedemptionEmail($redemptionId);
-        return $redemptionId;
+        // The brand codes are never shown on the website — they only go to the registered email.
+        $emailStatus = self::sendRedemptionEmail($ids);
+        return ['count' => $qty, 'total' => $total, 'balance_left' => $balanceLeft, 'email_status' => $emailStatus];
     }
 
     /** Redemptions with brand name and the decrypted brand code + PIN. $where is our own SQL, never user input. */
@@ -382,28 +426,54 @@ class VoucherService
         return $list;
     }
 
-    /** Email the brand voucher details to the employee's registered email (also used for resend). */
-    public static function sendRedemptionEmail(int $redemptionId): string
+    /** Redemptions by id, newest first (ids are whole numbers we created ourselves). */
+    public static function getRedemptionsById(array $ids): array
     {
-        $r = self::getRedemptions('r.id = ?', [$redemptionId])[0] ?? null;
-        if (! $r) {
+        $ids = array_map('intval', $ids);
+        return $ids ? self::getRedemptions('r.id IN (' . implode(',', $ids) . ')', []) : [];
+    }
+
+    /**
+     * Email brand voucher details to the employee's registered email — one email, even when
+     * several vouchers were taken together. Also used for "email me again" (one id).
+     */
+    public static function sendRedemptionEmail(array $redemptionIds): string
+    {
+        $list = self::getRedemptionsById($redemptionIds);
+        if (! $list) {
             throw new AppError('Redemption not found.');
         }
-        $box = ['Brand' => $r->brand_name, 'Value' => Fmt::money($r->amount), 'Voucher code' => $r->brand_code];
-        if ($r->brand_pin !== '') {
-            $box['PIN'] = $r->brand_pin;
+        $first = $list[0];
+        $count = count($list);
+        $total = array_sum(array_column($list, 'amount'));
+
+        $boxes = '';
+        foreach ($list as $r) {
+            $box = ['Brand' => $r->brand_name, 'Value' => Fmt::money($r->amount), 'Voucher code' => $r->brand_code];
+            if ($r->brand_pin !== '') {
+                $box['PIN'] = $r->brand_pin;
+            }
+            if ($r->brand_expires_at) {
+                $box['Valid till'] = Fmt::date($r->brand_expires_at);
+            }
+            $boxes .= Mailer::box($box);
         }
-        if ($r->brand_expires_at) {
-            $box['Valid till'] = Fmt::date($r->brand_expires_at);
-        }
+
+        $brand = e($first->brand_name);
         $html = Mailer::layout(
-            '<p>Hi ' . e($r->user_name) . ',</p><p>Your ' . e($r->brand_name) . ' voucher is ready. Use the details below on the ' . e($r->brand_name) . ' website / app / store.</p>'
-            . Mailer::box($box)
-            . ($r->terms ? '<p style="color:#6f6e80;font-size:13px;"><b>How to use:</b><br>' . nl2br(e($r->terms)) . '</p>' : '')
+            '<p>Hi ' . e($first->user_name) . ',</p>'
+            . '<p>' . ($count === 1 ? "Your $brand voucher is ready." : "Your $count $brand vouchers are ready.") . " Use the details below on the $brand website / app / store.</p>"
+            . $boxes
+            . ($first->terms ? '<p style="color:#6f6e80;font-size:13px;"><b>How to use:</b><br>' . nl2br(e($first->terms)) . '</p>' : '')
             . Mailer::button('View in my account', '/account')
         );
-        $status = Mailer::send($r->user_email, "Your {$r->brand_name} voucher worth " . Fmt::money($r->amount), $html, 'redemption', $redemptionId);
-        DB::update('UPDATE redemptions SET email_status = ? WHERE id = ?', [$status, $redemptionId]);
+        $subject = $count === 1
+            ? "Your {$first->brand_name} voucher worth " . Fmt::money($total)
+            : "Your $count {$first->brand_name} vouchers worth " . Fmt::money($total);
+
+        $ids = array_column($list, 'id');
+        $status = Mailer::send($first->user_email, $subject, $html, 'redemption', $ids[0]);
+        DB::table('redemptions')->whereIn('id', $ids)->update(['email_status' => $status]);
         return $status;
     }
 
