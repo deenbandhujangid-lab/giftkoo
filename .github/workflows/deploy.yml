@@ -8,17 +8,16 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # vendor/ is not in git, so it is created here and uploaded with the rest.
-      - name: Install PHP packages
-        working-directory: laravel
-        run: composer install --no-dev --optimize-autoloader --no-interaction
-
-      # Uploads only what is INSIDE laravel/ (app, public, vendor ...).
+      # Uploads only what is INSIDE laravel/ (app, config, public, routes ...).
+      # vendor/ is NOT uploaded: it has ~6000 files and Hostinger's FTP is too slow for that
+      # (the first try ran 1 hour and was cut off). vendor/ is already on the server; only when
+      # composer.json / composer.lock change, upload the vendor folder by hand (zip in File Manager).
       # Files that already exist on the server but are not in this repo
       # (.env, public_html/.htaccess, subdomain folders, uploaded logos) are never touched.
       - name: Deploy to FTP
@@ -35,6 +34,7 @@ jobs:
             **/.git*/**
             .env
             .env.*
+            vendor/**
 
       # Updates the live database: runs only NEW migration files (adds tables/columns).
       # It never deletes live data and never runs the seeders.
@@ -44,4 +44,9 @@ jobs:
           SITE_URL: ${{ secrets.SITE_URL }}
           DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
         run: |
+          if [ -z "$SITE_URL" ] || [ -z "$DEPLOY_TOKEN" ]; then
+            echo "Files are uploaded, but the database was NOT updated:"
+            echo "add the SITE_URL and DEPLOY_TOKEN secrets on GitHub (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
           curl --fail-with-body -sS -X POST -H "X-Deploy-Token: $DEPLOY_TOKEN" "$SITE_URL/deploy/migrate"
