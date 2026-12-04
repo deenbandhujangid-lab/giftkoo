@@ -10,6 +10,7 @@ use App\Http\Middleware\ApiRules;
 use App\Services\VoucherService;
 use App\Support\Fmt;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 
 // All addresses of the site.
@@ -103,6 +104,20 @@ Route::prefix('api')->middleware(ApiRules::class)->group(function () {
     // Any other /api address does not exist.
     Route::any('{any}', fn () => throw new AppError('Not found.', 404))->where('any', '.*');
 });
+
+// Called by GitHub after each deploy (.github/workflows/deploy.yml) to update the live database,
+// because shared hosting has no terminal. Runs only NEW migration files; never deletes data, never seeds.
+// Works only with the secret GIFTKOO_DEPLOY_TOKEN from .env; without a token set, the address does not exist.
+Route::post('deploy/migrate', function (Request $request) {
+    $token = (string) config('giftkoo.deploy_token');
+    abort_unless($token !== '' && hash_equals($token, (string) $request->header('X-Deploy-Token')), 404);
+
+    Artisan::call('migrate', ['--force' => true]);
+    $result = Artisan::output();
+    Artisan::call('optimize:clear');
+
+    return response($result, 200, ['Content-Type' => 'text/plain']);
+})->middleware('throttle:5,1');
 
 // Every other address shows the React website; React itself decides which page to show.
 // (public/index.html is created by "npm run build" in the frontend folder.)

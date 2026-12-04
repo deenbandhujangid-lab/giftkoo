@@ -20,7 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // The API is protected against cross-site requests by ApiRules (JSON only) and the
         // SameSite login cookie, so Laravel's form token is not used for /api.
-        $middleware->validateCsrfTokens(except: ['api/*']);
+        $middleware->validateCsrfTokens(except: ['api/*', 'deploy/migrate']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Any unexpected error on /api is answered as JSON { "error": "..." }, never as an HTML page.
